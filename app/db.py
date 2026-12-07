@@ -2,13 +2,32 @@ import logging
 import os
 import time
 
+from sqlalchemy.engine import URL
 from sqlmodel import Session, SQLModel, create_engine
 
 log = logging.getLogger("uvicorn.error")
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./penapolis.db")
 
-_connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+def _database_url():
+    """Monta a URL a partir das variáveis POSTGRES_* (a senha pode ter qualquer caractere).
+    DATABASE_URL, se definida, tem prioridade; sem nada, usa SQLite local."""
+    if os.getenv("DATABASE_URL"):
+        return os.environ["DATABASE_URL"]
+    if os.getenv("POSTGRES_PASSWORD"):
+        return URL.create(
+            "postgresql+psycopg",
+            username=os.getenv("POSTGRES_USER", "pfs"),
+            password=os.environ["POSTGRES_PASSWORD"],
+            host=os.getenv("POSTGRES_HOST", "db"),
+            port=int(os.getenv("POSTGRES_PORT", "5432")),
+            database=os.getenv("POSTGRES_DB", "pfs"),
+        )
+    return "sqlite:///./penapolis.db"
+
+
+DATABASE_URL = _database_url()
+
+_connect_args = {"check_same_thread": False} if str(DATABASE_URL).startswith("sqlite") else {}
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
 
 IS_POSTGRES = engine.dialect.name == "postgresql"
