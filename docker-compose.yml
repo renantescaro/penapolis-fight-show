@@ -1,4 +1,4 @@
-# Stack do Portainer: Penapolis Fight Show (app + PostgreSQL)
+# Stack do Portainer: Penapolis Fight Show (app + SQLite em volume)
 services:
   app:
     image: penapolis-fight-show:latest
@@ -6,42 +6,20 @@ services:
     container_name: penapolis-fight-show
     restart: unless-stopped
     environment:
-      POSTGRES_HOST: penapolis-fight-show-db
-      POSTGRES_USER: ${POSTGRES_USER:-pfs}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-pfs}
       CAPACIDADE: ${CAPACIDADE:-2000}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+    volumes:
+      - pfs_data:/app/data
     # Acesso pelo Cloudflare Tunnel (cloudflared na apps-network): http://penapolis-fight-show:8000
     # Para acessar também pela porta do servidor, descomente:
     # ports:
-    #   - "${APP_PORT:-8080}:8000"
+    #   - "8080:8000"
     networks:
-      - default
       - apps-network
-    depends_on:
-      db:
-        condition: service_healthy
-
-  db:
-    image: postgres:16-alpine
-    container_name: penapolis-fight-show-db
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pfs}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-pfs}
-    volumes:
-      - pfs_pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
 
 networks:
   apps-network:
     external: true
 
 volumes:
-  pfs_pgdata:
+  pfs_data:

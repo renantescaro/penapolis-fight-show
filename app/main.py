@@ -3,6 +3,7 @@ import io
 import os
 import re
 import secrets
+import threading
 import unicodedata
 from contextlib import asynccontextmanager
 from datetime import timezone
@@ -15,7 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, func, select, text
 
-from .db import IS_POSTGRES, get_session, init_db
+from .db import get_session, init_db
 from .models import Ingresso, IngressoCreate, IngressoPublic, Palpite, Placar, ReservaResponse
 
 CAPACIDADE = int(os.getenv("CAPACIDADE", "2000"))
@@ -24,6 +25,9 @@ FUSO = ZoneInfo(os.getenv("TZ_EVENTO", "America/Sao_Paulo"))
 STATIC_DIR = os.getenv("STATIC_DIR", os.path.join(os.path.dirname(__file__), "..", "static"))
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+# Uma reserva por vez (1 processo uvicorn): garante o limite de capacidade e o nome único.
+_reserva_lock = threading.Lock()
 
 
 @asynccontextmanager
@@ -81,30 +85,27 @@ def reservar(dados: IngressoCreate, session: SessionDep):
         raise HTTPException(422, "Informe seu nome e sobrenome.")
     nome_norm = normalizar(nome)
 
-    # Serializa as reservas para não ultrapassar a capacidade em acessos simultâneos.
-    if IS_POSTGRES:
-        session.exec(text("SELECT pg_advisory_xact_lock(2000)"))
+    with _reserva_lock:
+        total = session.exec(select(func.count()).select_from(Ingresso)).one()
+        if total >= CAPACIDADE:
+            raise HTTPException(409, "Ingressos esgotados.")
 
-    total = session.exec(select(func.count()).select_from(Ingresso)).one()
-    if total >= CAPACIDADE:
-        raise HTTPException(409, "Ingressos esgotados.")
+        if session.exec(select(Ingresso.id).where(Ingresso.nome_normalizado == nome_norm)).first():
+            raise HTTPException(409, "Este nome já possui ingresso registrado.")
 
-    if session.exec(select(Ingresso.id).where(Ingresso.nome_normalizado == nome_norm)).first():
-        raise HTTPException(409, "Este nome já possui ingresso registrado.")
-
-    for _ in range(5):
-        ingresso = Ingresso(nome=nome, nome_normalizado=nome_norm, palpite=dados.palpite, codigo=gerar_codigo())
-        session.add(ingresso)
-        try:
-            session.commit()
-            break
-        except IntegrityError:
-            session.rollback()
-            if session.exec(select(Ingresso.id).where(Ingresso.nome_normalizado == nome_norm)).first():
-                raise HTTPException(409, "Este nome já possui ingresso registrado.")
-            # colisão de código: tenta outro
-    else:
-        raise HTTPException(500, "Não foi possível gerar o ingresso. Tente novamente.")
+        for _ in range(5):
+            ingresso = Ingresso(nome=nome, nome_normalizado=nome_norm, palpite=dados.palpite, codigo=gerar_codigo())
+            session.add(ingresso)
+            try:
+                session.commit()
+                break
+            except IntegrityError:
+                session.rollback()
+                if session.exec(select(Ingresso.id).where(Ingresso.nome_normalizado == nome_norm)).first():
+                    raise HTTPException(409, "Este nome já possui ingresso registrado.")
+                # colisão de código: tenta outro
+        else:
+            raise HTTPException(500, "Não foi possível gerar o ingresso. Tente novamente.")
 
     session.refresh(ingresso)
     return ReservaResponse(

@@ -2,7 +2,8 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    STATIC_DIR=/app/static
+    STATIC_DIR=/app/static \
+    DB_PATH=/app/data/penapolis.db
 
 WORKDIR /app
 
@@ -13,7 +14,8 @@ COPY app/ ./app/
 COPY index.html ./static/index.html
 COPY assets/ ./static/assets/
 
-RUN useradd --create-home --uid 10001 appuser && chown -R appuser /app
+RUN useradd --create-home --uid 10001 appuser && mkdir -p /app/data && chown -R appuser /app
+VOLUME ["/app/data"]
 USER appuser
 
 EXPOSE 8000

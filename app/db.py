@@ -1,49 +1,29 @@
-import logging
 import os
-import time
 
-from sqlalchemy.engine import URL
+from sqlalchemy import event
 from sqlmodel import Session, SQLModel, create_engine
 
-log = logging.getLogger("uvicorn.error")
+# Arquivo SQLite. No container fica em /app/data (volume), então sobrevive a atualizações.
+DB_PATH = os.getenv("DB_PATH", os.path.join(os.path.dirname(__file__), "..", "data", "penapolis.db"))
+os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+
+engine = create_engine(
+    f"sqlite:///{DB_PATH}",
+    connect_args={"check_same_thread": False, "timeout": 15},
+)
 
 
-def _database_url():
-    """Monta a URL a partir das variáveis POSTGRES_* (a senha pode ter qualquer caractere).
-    DATABASE_URL, se definida, tem prioridade; sem nada, usa SQLite local."""
-    if os.getenv("DATABASE_URL"):
-        return os.environ["DATABASE_URL"]
-    if os.getenv("POSTGRES_PASSWORD"):
-        return URL.create(
-            "postgresql+psycopg",
-            username=os.getenv("POSTGRES_USER", "pfs"),
-            password=os.environ["POSTGRES_PASSWORD"],
-            host=os.getenv("POSTGRES_HOST", "db"),
-            port=int(os.getenv("POSTGRES_PORT", "5432")),
-            database=os.getenv("POSTGRES_DB", "pfs"),
-        )
-    return "sqlite:///./penapolis.db"
+@event.listens_for(engine, "connect")
+def _pragmas(dbapi_conn, _):
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA journal_mode=WAL")   # leituras não bloqueiam a escrita
+    cur.execute("PRAGMA synchronous=NORMAL")
+    cur.execute("PRAGMA busy_timeout=15000")
+    cur.close()
 
 
-DATABASE_URL = _database_url()
-
-_connect_args = {"check_same_thread": False} if str(DATABASE_URL).startswith("sqlite") else {}
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args=_connect_args)
-
-IS_POSTGRES = engine.dialect.name == "postgresql"
-
-
-def init_db(tentativas: int = 30) -> None:
-    """Cria as tabelas, aguardando o banco ficar disponível."""
-    for i in range(1, tentativas + 1):
-        try:
-            SQLModel.metadata.create_all(engine)
-            return
-        except Exception as exc:  # banco ainda subindo
-            motivo = str(getattr(exc, "orig", None) or exc).strip().splitlines()[0][:300]
-            log.warning("Banco indisponível (%s/%s): %s", i, tentativas, motivo)
-            time.sleep(2)
-    raise RuntimeError("Não foi possível conectar ao banco de dados.")
+def init_db() -> None:
+    SQLModel.metadata.create_all(engine)
 
 
 def get_session():
