@@ -24,7 +24,7 @@ limite de `CAPACIDADE` ingressos com lock no Postgres (sem estouro em acessos si
 |---|---|---|
 | `POSTGRES_PASSWORD` | — (obrigatória) | Senha do banco |
 | `POSTGRES_USER` / `POSTGRES_DB` | `pfs` | Usuário / nome do banco |
-| `APP_PORT` | `8080` | Porta publicada no servidor |
+| `APP_PORT` | `8080` | Porta publicada no servidor (só se descomentar `ports` no compose) |
 | `CAPACIDADE` | `2000` | Máximo de ingressos |
 | `ADMIN_TOKEN` | vazio (CSV desativado) | Token do download da lista |
 
@@ -52,6 +52,11 @@ Depois siga os passos 3–5 da Opção A.
 ### Atualizar a página depois
 Refaça o build da imagem e, na stack, clique em **Update the stack** (marque *Re-pull image* só se
 a imagem vier de um registry). Os votos ficam no volume `pfs_pgdata` e não são perdidos.
+
+## Cloudflare Tunnel
+A app entra na rede externa `apps-network` (a mesma do `cloudflared`). No túnel, o Public Hostname fica:
+**Type** `HTTP` · **URL** `penapolis-fight-show:8000`.
+O Postgres fica só na rede interna da stack.
 
 ## Recomendações para produção
 - Coloque atrás de um proxy com HTTPS (Nginx Proxy Manager, Traefik ou Caddy) apontando para `APP_PORT`.

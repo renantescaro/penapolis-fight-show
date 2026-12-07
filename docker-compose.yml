@@ -9,8 +9,13 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pfs}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pfs}
       CAPACIDADE: ${CAPACIDADE:-2000}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
-    ports:
-      - "${APP_PORT:-8080}:8000"
+    # Acesso pelo Cloudflare Tunnel (cloudflared na apps-network): http://penapolis-fight-show:8000
+    # Para acessar também pela porta do servidor, descomente:
+    # ports:
+    #   - "${APP_PORT:-8080}:8000"
+    networks:
+      - default
+      - apps-network
     depends_on:
       db:
         condition: service_healthy
@@ -30,6 +35,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+networks:
+  apps-network:
+    external: true
 
 volumes:
   pfs_pgdata:
