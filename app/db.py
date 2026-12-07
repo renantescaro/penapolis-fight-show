@@ -21,7 +21,8 @@ def init_db(tentativas: int = 30) -> None:
             SQLModel.metadata.create_all(engine)
             return
         except Exception as exc:  # banco ainda subindo
-            log.warning("Banco indisponível (%s/%s): %s", i, tentativas, exc.__class__.__name__)
+            motivo = str(getattr(exc, "orig", None) or exc).strip().splitlines()[0][:300]
+            log.warning("Banco indisponível (%s/%s): %s", i, tentativas, motivo)
             time.sleep(2)
     raise RuntimeError("Não foi possível conectar ao banco de dados.")
 
